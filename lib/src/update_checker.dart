@@ -1,0 +1,168 @@
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+
+import 'feed.dart';
+import 'feed_signature.dart';
+
+/// What a check found.
+class UpdateInfo {
+  final String latestVersion;
+  final String currentVersion;
+
+  /// Where the user can get the update by hand: the file for this build, or
+  /// the download page when the feed has several packages to choose from.
+  final String? downloadUrl;
+  final String? releaseNotes;
+  final bool updateAvailable;
+
+  /// The file for this build, when the feed has one that fits it.
+  final FeedArtifact? artifact;
+
+  /// Whether the feed's signature checked out. Only a verified feed's files
+  /// are installed from inside the app; otherwise the update is offered as
+  /// a download link.
+  final bool verified;
+
+  const UpdateInfo({
+    required this.latestVersion,
+    required this.currentVersion,
+    required this.updateAvailable,
+    this.downloadUrl,
+    this.releaseNotes,
+    this.artifact,
+    this.verified = false,
+  });
+}
+
+/// Reads an app's update feed and tells whether a newer version is out for
+/// this build.
+class UpdateChecker {
+  /// The feed, e.g. https://anttila.dev/releases/chapterai/update-feed.json.
+  /// Its signature is read from the same URL with ".sig" added.
+  final String feedUrl;
+  final FeedSignature signature;
+  final Dio _dio;
+
+  UpdateChecker({
+    required this.feedUrl,
+    this.signature = const FeedSignature(),
+    Dio? dio,
+  }) : _dio =
+           dio ??
+           Dio(
+             BaseOptions(
+               connectTimeout: const Duration(seconds: 10),
+               receiveTimeout: const Duration(seconds: 10),
+             ),
+           );
+
+  /// Checks for a version newer than [currentVersion] (e.g. "1.2.4") for
+  /// [platform] (UpdatePlatform.current's names). [arch] picks the file for
+  /// this build's architecture; empty takes the platform's first.
+  /// [packageType] picks among several packages of one architecture (Linux's
+  /// deb, rpm, Arch package and tarball); without it such a choice is left
+  /// to the download page.
+  ///
+  /// Null when the check couldn't be made: no version yet, no network, a
+  /// broken feed, or a signature that doesn't match it. A feed without a
+  /// signature is still read, but nothing from it is installed in the app.
+  Future<UpdateInfo?> check({
+    required String currentVersion,
+    required String platform,
+    String arch = '',
+    String? packageType,
+  }) async {
+    if (currentVersion.trim().isEmpty || platform.trim().isEmpty) return null;
+    try {
+      final response = await _dio.get<List<int>>(
+        feedUrl,
+        options: Options(responseType: ResponseType.bytes),
+      );
+      final bytes = response.data;
+      if (response.statusCode != 200 || bytes == null) return null;
+
+      final sig = await _signature();
+      final verified = sig != null && await signature.verify(bytes, sig);
+      // A signature that's there but doesn't fit means the feed was
+      // tampered with (or the two were published apart): trust neither.
+      if (sig != null && !verified) return null;
+
+      final json = jsonDecode(utf8.decode(bytes));
+      if (json is! Map<String, dynamic>) return null;
+      return _info(
+        UpdateFeed.fromJson(json),
+        currentVersion: currentVersion,
+        platform: platform,
+        arch: arch,
+        packageType: packageType,
+        verified: verified,
+      );
+    } catch (_) {
+      // Network and parse failures are quiet: the next check tries again.
+      return null;
+    }
+  }
+
+  /// The feed's signature, or null when it has none (404, or any other
+  /// failure to fetch it).
+  Future<String?> _signature() async {
+    try {
+      final response = await _dio.get<String>(
+        '$feedUrl.sig',
+        options: Options(responseType: ResponseType.plain),
+      );
+      final text = response.data?.trim();
+      return response.statusCode == 200 && text != null && text.isNotEmpty
+          ? text
+          : null;
+    } on DioException {
+      return null;
+    }
+  }
+
+  static UpdateInfo _info(
+    UpdateFeed feed, {
+    required String currentVersion,
+    required String platform,
+    required String arch,
+    required String? packageType,
+    required bool verified,
+  }) {
+    final release = feed.latestFor(platform);
+    final latestVersion =
+        release?.version ?? feed.latestVersion ?? currentVersion;
+    final forPlatform = [
+      for (final a in release?.artifacts ?? const <FeedArtifact>[])
+        if (a.platform == platform) a,
+    ];
+    final forArch = arch.isEmpty
+        ? forPlatform
+        : forPlatform.where((a) => a.arch == arch).toList();
+    // An unknown arch (a new build the feed doesn't name yet) falls back to
+    // the platform's files.
+    final candidates = forArch.isEmpty ? forPlatform : forArch;
+    final sameArch = candidates.isEmpty
+        ? const <FeedArtifact>[]
+        : candidates.where((a) => a.arch == candidates.first.arch).toList();
+
+    FeedArtifact? artifact;
+    if (packageType != null) {
+      artifact = sameArch.where((a) => a.type == packageType).firstOrNull;
+    } else if (sameArch.map((a) => a.type).toSet().length <= 1) {
+      artifact = sameArch.firstOrNull;
+    }
+
+    return UpdateInfo(
+      latestVersion: latestVersion,
+      currentVersion: currentVersion,
+      updateAvailable: isVersionNewer(latestVersion, currentVersion),
+      releaseNotes: release?.releaseNotes,
+      artifact: artifact,
+      // Several packages and no way to tell which: the page lets the user
+      // pick.
+      downloadUrl: artifact?.downloadUrl ?? feed.downloadPageUrl,
+      verified: verified,
+    );
+  }
+}

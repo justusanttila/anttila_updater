@@ -1,0 +1,20 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Lets the app open Android's install screen for an update it
+       downloaded. The first time, Android still asks the user to allow
+       installs from this app. -->
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+  <application>
+    <!-- Shares downloaded updates (the cache's anttila_updater folder) with
+         the install screen. Its own class and authority, so it never clashes
+         with a FileProvider of the app or another plugin. -->
+    <provider
+      android:name="dev.anttila.anttila_updater.UpdateFileProvider"
+      android:authorities="${applicationId}.anttila_updater"
+      android:exported="false"
+      android:grantUriPermissions="true">
+      <meta-data
+        android:name="android.support.FILE_PROVIDER_PATHS"
+        android:resource="@xml/anttila_updater_paths" />
+    </provider>
+  </application>
+</manifest>
