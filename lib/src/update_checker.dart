@@ -10,6 +10,11 @@ class UpdateInfo {
   final String latestVersion;
   final String currentVersion;
 
+  /// The build of [latestVersion] in the feed, and the build running now.
+  /// Either is null when unknown (an old feed entry, a local build).
+  final int? latestBuild;
+  final int? currentBuild;
+
   /// Where the user can get the update by hand: the file for this build, or
   /// the download page when the feed has several packages to choose from.
   final String? downloadUrl;
@@ -24,10 +29,34 @@ class UpdateInfo {
   /// a download link.
   final bool verified;
 
+  /// Whether the update is a newer build of the version already installed,
+  /// so a dialog should name the builds rather than two equal versions.
+  bool get isRebuild =>
+      latestBuild != null &&
+      currentBuild != null &&
+      !isVersionNewer(latestVersion, currentVersion) &&
+      !isVersionNewer(currentVersion, latestVersion);
+
+  /// The new version as a dialog names it: with its build when the update
+  /// is a rebuild ("1.6.0 (build 10)"), else the version alone.
+  String get latestLabel =>
+      isRebuild ? '$latestVersion (build $latestBuild)' : latestVersion;
+
+  /// The running version, named the same way as [latestLabel].
+  String get currentLabel =>
+      isRebuild ? '$currentVersion (build $currentBuild)' : currentVersion;
+
+  /// What to remember when the user puts this update off: the version and
+  /// its build, so a later rebuild of the same version is offered again.
+  String get dismissKey =>
+      latestBuild == null ? latestVersion : '$latestVersion+$latestBuild';
+
   const UpdateInfo({
     required this.latestVersion,
     required this.currentVersion,
     required this.updateAvailable,
+    this.latestBuild,
+    this.currentBuild,
     this.downloadUrl,
     this.releaseNotes,
     this.artifact,
@@ -58,7 +87,8 @@ class UpdateChecker {
            );
 
   /// Checks for a version newer than [currentVersion] (e.g. "1.2.4") for
-  /// [platform] (UpdatePlatform.current's names). [arch] picks the file for
+  /// [platform], or for a newer build of the same version when
+  /// [currentBuild] (the "+N" this build was made with) is given (UpdatePlatform.current's names). [arch] picks the file for
   /// this build's architecture; empty takes the platform's first.
   /// [packageType] picks among several packages of one architecture (Linux's
   /// deb, rpm, Arch package and tarball); without it such a choice is left
@@ -70,6 +100,7 @@ class UpdateChecker {
   Future<UpdateInfo?> check({
     required String currentVersion,
     required String platform,
+    int? currentBuild,
     String arch = '',
     String? packageType,
   }) async {
@@ -93,6 +124,7 @@ class UpdateChecker {
       return _info(
         UpdateFeed.fromJson(json),
         currentVersion: currentVersion,
+        currentBuild: currentBuild,
         platform: platform,
         arch: arch,
         packageType: packageType,
@@ -124,6 +156,7 @@ class UpdateChecker {
   static UpdateInfo _info(
     UpdateFeed feed, {
     required String currentVersion,
+    required int? currentBuild,
     required String platform,
     required String arch,
     required String? packageType,
@@ -132,6 +165,7 @@ class UpdateChecker {
     final release = feed.latestFor(platform);
     final latestVersion =
         release?.version ?? feed.latestVersion ?? currentVersion;
+    final latestBuild = release?.build;
     final forPlatform = [
       for (final a in release?.artifacts ?? const <FeedArtifact>[])
         if (a.platform == platform) a,
@@ -156,7 +190,14 @@ class UpdateChecker {
     return UpdateInfo(
       latestVersion: latestVersion,
       currentVersion: currentVersion,
-      updateAvailable: isVersionNewer(latestVersion, currentVersion),
+      latestBuild: latestBuild,
+      currentBuild: currentBuild,
+      updateAvailable: isUpdateNewer(
+        latestVersion: latestVersion,
+        latestBuild: latestBuild,
+        currentVersion: currentVersion,
+        currentBuild: currentBuild,
+      ),
       releaseNotes: release?.releaseNotes,
       artifact: artifact,
       // Several packages and no way to tell which: the page lets the user

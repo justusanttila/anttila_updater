@@ -1,3 +1,11 @@
+## Unreleased
+
+- A newer build of the version already installed is an update too: the
+  feed's `build` is compared with the app's own (`currentBuild`), so a
+  rebuild with a fix but the same version number reaches everyone.
+  `UpdateInfo` names both builds (`latestLabel`, `currentLabel`) and gives
+  `dismissKey` for remembering a put-off update by version and build.
+
 ## 0.1.0
 
 - Update check moved here from ChapterAI's story_engine: reads schema 1 and 2

@@ -13,7 +13,45 @@ void main() {
     });
   });
 
+  group('isUpdateNewer', () {
+    bool newer(String lv, int? lb, String cv, int? cb) => isUpdateNewer(
+      latestVersion: lv,
+      latestBuild: lb,
+      currentVersion: cv,
+      currentBuild: cb,
+    );
+
+    test('a newer build of the same version is an update', () {
+      expect(newer('1.6.0', 10, '1.6.0', 9), isTrue);
+      expect(newer('1.6.0', 9, '1.6.0', 9), isFalse);
+      expect(newer('1.6.0', 8, '1.6.0', 9), isFalse);
+    });
+
+    test('the version decides before the build', () {
+      expect(newer('1.6.1', 3, '1.6.0', 9), isTrue);
+      expect(newer('1.5.9', 20, '1.6.0', 9), isFalse);
+    });
+
+    test('an unknown build only counts versions', () {
+      expect(newer('1.6.0', null, '1.6.0', 9), isFalse);
+      expect(newer('1.6.0', 10, '1.6.0', null), isFalse);
+      expect(newer('1.6.1', null, '1.6.0', null), isTrue);
+    });
+  });
+
   group('UpdateFeed', () {
+    test('reads each release\'s build', () {
+      final feed = UpdateFeed.fromJson({
+        'schema_version': 2,
+        'releases': [
+          {'version': '1.6.0', 'build': 10, 'artifacts': []},
+          {'version': '1.5.0', 'build': '7', 'artifacts': []},
+          {'version': '1.4.0', 'artifacts': []},
+        ],
+      });
+      expect([for (final r in feed.releases) r.build], [10, 7, null]);
+    });
+
     test('takes the newest release that built the platform', () {
       final feed = UpdateFeed.fromJson({
         'schema_version': 2,
