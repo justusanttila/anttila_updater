@@ -10,6 +10,7 @@
 ///   "releases": [
 ///     {
 ///       "version": "1.3.5",
+///       "build": 42,
 ///       "release_notes": "...",
 ///       "artifacts": [
 ///         { "filename": "...", "platform": "windows", "arch": "x64",
@@ -69,12 +70,17 @@ class FeedArtifact {
 /// One version in the feed with the files built for it.
 class FeedRelease {
   final String version;
+
+  /// The build number the release was made from (the "+N" of the app's
+  /// pubspec), or null in entries from before builds were recorded.
+  final int? build;
   final String? releaseNotes;
   final List<FeedArtifact> artifacts;
 
   const FeedRelease({
     required this.version,
     required this.artifacts,
+    this.build,
     this.releaseNotes,
   });
 
@@ -82,8 +88,14 @@ class FeedRelease {
     final version = json['version'];
     if (version is! String) return null;
     final raw = json['artifacts'];
+    final build = json['build'];
     return FeedRelease(
       version: version,
+      build: switch (build) {
+        final num n => n.toInt(),
+        final String s => int.tryParse(s.trim()),
+        _ => null,
+      },
       releaseNotes: json['release_notes'] as String?,
       artifacts: [
         if (raw is List)
@@ -179,4 +191,22 @@ bool isVersionNewer(String latest, String current) {
     if (a < b) return false;
   }
   return false;
+}
+
+/// Whether [latestVersion] at [latestBuild] is newer than what is installed.
+/// A higher version always is. The same version is newer only when both
+/// builds are known and the feed's is higher: a rebuild with a fix but no
+/// new version number. A local build, which has no build number, is offered
+/// only new versions.
+bool isUpdateNewer({
+  required String latestVersion,
+  required int? latestBuild,
+  required String currentVersion,
+  required int? currentBuild,
+}) {
+  if (isVersionNewer(latestVersion, currentVersion)) return true;
+  if (isVersionNewer(currentVersion, latestVersion)) return false;
+  return latestBuild != null &&
+      currentBuild != null &&
+      latestBuild > currentBuild;
 }

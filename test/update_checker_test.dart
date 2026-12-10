@@ -30,6 +30,7 @@ final feed = utf8.encode(
     'releases': [
       {
         'version': '1.6.0',
+        'build': 10,
         'release_notes': 'New things',
         'artifacts': [
           artifact('windows', 'x64', 'installer', 'App-1.6.0-windows-x64.exe'),
@@ -135,6 +136,40 @@ void main() {
       platform: 'windows',
     );
     expect(info!.updateAvailable, isFalse);
+  });
+
+  test('a newer build of the same version is an update', () async {
+    final info = await (await checker()).check(
+      currentVersion: '1.6.0',
+      currentBuild: 9,
+      platform: 'windows',
+      arch: 'x64',
+    );
+    expect(info!.updateAvailable, isTrue);
+    expect(info.isRebuild, isTrue);
+    expect(info.latestLabel, '1.6.0 (build 10)');
+    expect(info.currentLabel, '1.6.0 (build 9)');
+    expect(info.dismissKey, '1.6.0+10');
+    expect(info.artifact!.filename, 'App-1.6.0-windows-x64.exe');
+  });
+
+  test('the build that is out is no update', () async {
+    final info = await (await checker()).check(
+      currentVersion: '1.6.0',
+      currentBuild: 10,
+      platform: 'windows',
+    );
+    expect(info!.updateAvailable, isFalse);
+  });
+
+  test('a new version is named without builds', () async {
+    final info = await (await checker()).check(
+      currentVersion: '1.5.0',
+      currentBuild: 9,
+      platform: 'windows',
+    );
+    expect(info!.isRebuild, isFalse);
+    expect(info.latestLabel, '1.6.0');
   });
 
   test('no version or no feed is no answer', () async {
