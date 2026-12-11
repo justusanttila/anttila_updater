@@ -8,6 +8,8 @@
   `UpdateInstaller.openDownload` shows Play's update screen or opens the
   store's page or the download link. `UpdateInfo.distribution` tells which.
 - A Google Play build leaves `REQUEST_INSTALL_PACKAGES` out of the manifest.
+- `Distribution.sellsOnlyInStore`: Google Play and the App Store want paid
+  features sold through the store, with no link to a sale elsewhere.
 - Needs Flutter 3.44 (in_app_update 5).
 
 - A newer build of the version already installed is an update too: the

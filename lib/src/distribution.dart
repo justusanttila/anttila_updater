@@ -37,6 +37,14 @@ enum Distribution {
   /// The store's name as the user knows it; empty for [direct].
   final String storeName;
 
+  /// Whether the store requires paid features to be sold through its own
+  /// billing and forbids links to a sale anywhere else: Google Play and the
+  /// App Store. The Microsoft Store lets an app that isn't a game take
+  /// payments its own way, and Flathub and the Snap Store sell nothing, so
+  /// their builds may link to a checkout like a download from anttila.dev.
+  bool get sellsOnlyInStore =>
+      this == googlePlay || this == appStore || this == macAppStore;
+
   /// The store this build was made for, set by the build with
   /// --dart-define=APP_STORE=... : "play", "appstore" (the App Store and
   /// the Mac App Store), "msstore", "flatpak" or "snap". Empty in builds for

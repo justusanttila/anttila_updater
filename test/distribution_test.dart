@@ -96,4 +96,18 @@ void main() {
     expect(listing.pageUrl(Distribution.direct), isNull);
     expect(const StoreListing().pageUrl(Distribution.googlePlay), isNull);
   });
+
+  test('only Google Play and the App Store keep sales in the store', () {
+    expect(
+      [
+        for (final distribution in Distribution.values)
+          if (distribution.sellsOnlyInStore) distribution,
+      ],
+      [
+        Distribution.googlePlay,
+        Distribution.appStore,
+        Distribution.macAppStore,
+      ],
+    );
+  });
 }
