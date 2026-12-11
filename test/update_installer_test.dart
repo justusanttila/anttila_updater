@@ -177,6 +177,73 @@ void main() {
     expect(await type({'pacman'}), 'pkg.tar.zst');
     expect(await type({}), 'tar.gz');
   });
+
+  group('store updates', () {
+    final opened = <Uri>[];
+    setUp(opened.clear);
+    Future<bool> launch(Uri url) async {
+      opened.add(url);
+      return true;
+    }
+
+    UpdateInfo storeInfo(Distribution store, {String? url}) => UpdateInfo(
+      latestVersion: '1.6.0',
+      currentVersion: '1.5.0',
+      updateAvailable: true,
+      distribution: store,
+      downloadUrl: url,
+    );
+
+    test('are never installed from inside the app', () {
+      final installer = UpdateInstaller(platform: TargetPlatform.android);
+      final info = UpdateInfo(
+        latestVersion: '1.6.0',
+        currentVersion: '1.5.0',
+        updateAvailable: true,
+        artifact: file('apk'),
+        verified: true,
+        distribution: Distribution.googlePlay,
+      );
+      expect(installer.canInstall(info), isFalse);
+    });
+
+    test("Google Play's update screen comes before its page", () async {
+      final play = FakePlay(null);
+      final done = await UpdateInstaller(
+        play: play,
+        launch: launch,
+      ).openDownload(storeInfo(Distribution.googlePlay, url: 'https://p/x'));
+      expect(done, isTrue);
+      expect(play.updateCalls, 1);
+      expect(opened, isEmpty);
+    });
+
+    test("Play's page when its update screen can't show", () async {
+      await UpdateInstaller(
+        play: FakePlay(null, updates: false),
+        launch: launch,
+      ).openDownload(storeInfo(Distribution.googlePlay, url: 'https://p/x'));
+      expect(opened, [Uri.parse('https://p/x')]);
+    });
+
+    test('other stores open their page', () async {
+      final play = FakePlay(null);
+      await UpdateInstaller(
+        play: play,
+        launch: launch,
+      ).openDownload(storeInfo(Distribution.appStore, url: 'https://a/id1'));
+      expect(opened, [Uri.parse('https://a/id1')]);
+      expect(play.updateCalls, 0);
+    });
+
+    test('nothing to open without a page', () async {
+      final done = await UpdateInstaller(
+        play: FakePlay(null, updates: false),
+        launch: (_) async => true,
+      ).openDownload(storeInfo(Distribution.googlePlay));
+      expect(done, isFalse);
+    });
+  });
 }
 
 class _FakeProcess implements Process {

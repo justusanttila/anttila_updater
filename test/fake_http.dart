@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:anttila_updater/anttila_updater.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:dio/dio.dart';
 
@@ -54,5 +55,24 @@ class TestSigner {
   Future<List<int>> sign(List<int> feed) async {
     final signature = await Ed25519().sign(feed, keyPair: _pair);
     return utf8.encode(base64.encode(signature.bytes));
+  }
+}
+
+/// Google Play as a test sets it up: [result] for every check, and
+/// whether its update screen starts.
+class FakePlay implements PlayUpdates {
+  FakePlay(this.result, {this.updates = true});
+
+  final PlayUpdate? result;
+  final bool updates;
+  var updateCalls = 0;
+
+  @override
+  Future<PlayUpdate?> check() async => result;
+
+  @override
+  Future<bool> update() async {
+    updateCalls++;
+    return updates;
   }
 }

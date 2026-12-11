@@ -7,7 +7,9 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'distribution.dart';
 import 'feed.dart';
+import 'store_updates.dart';
 import 'update_checker.dart';
 
 /// What happened after [UpdateInstaller.install] handed the file over.
@@ -47,6 +49,9 @@ class UpdateDownloadException implements Exception {
 ///   the user's password. A tarball install is updated by hand.
 /// - iOS: nothing; a sideloaded app is updated through the tool that
 ///   installed it.
+///
+/// A store build installs nothing itself: [openDownload] hands the update to
+/// the store.
 class UpdateInstaller {
   static const _channel = MethodChannel('dev.anttila.anttila_updater');
 
@@ -60,6 +65,8 @@ class UpdateInstaller {
   _start;
   final Future<ProcessResult> Function(String, List<String>) _run;
   final Future<Directory> Function()? _directory;
+  final PlayUpdates _play;
+  final Future<bool> Function(Uri) _launch;
 
   UpdateInstaller({
     Dio? dio,
@@ -73,17 +80,24 @@ class UpdateInstaller {
     start,
     @visibleForTesting
     Future<ProcessResult> Function(String, List<String>)? run,
-    @visibleForTesting Future<Directory> Function()? directory,
-  }) : _dio = dio ?? Dio(),
+    @visibleForTesting this._directory,
+    @visibleForTesting PlayUpdates? play,
+    @visibleForTesting Future<bool> Function(Uri)? launch,
+  }) : _play = play ?? const InAppPlayUpdates(),
+       _launch =
+           launch ??
+           ((url) => launchUrl(url, mode: LaunchMode.externalApplication)),
+       _dio = dio ?? Dio(),
        _platform = platform ?? defaultTargetPlatform,
        _start = start ?? Process.start,
-       _run = run ?? Process.run,
-       _directory = directory;
+       _run = run ?? Process.run;
 
   /// Whether [info]'s update can be installed from inside the app: its feed
   /// was signed, it names a file with a checksum, and this platform can run
   /// that kind of file. Otherwise the app offers [UpdateInfo.downloadUrl].
   bool canInstall(UpdateInfo info) {
+    // A store installs its own updates.
+    if (info.distribution.isStore) return false;
     final artifact = info.artifact;
     if (!info.verified || artifact == null) return false;
     if ((artifact.sha256 ?? '').isEmpty) return false;
@@ -98,6 +112,21 @@ class UpdateInstaller {
       }.contains(artifact.type),
       _ => false,
     };
+  }
+
+  /// Gets [info]'s update outside the app: in Google Play's own update
+  /// screen when Play can show it, else on the store's page, or for a feed
+  /// update its file or download page in the browser. False when there was
+  /// nothing to open.
+  Future<bool> openDownload(UpdateInfo info) async {
+    if (info.distribution == Distribution.googlePlay &&
+        info.updateAvailable &&
+        await _play.update()) {
+      return true;
+    }
+    final url = Uri.tryParse(info.downloadUrl ?? '');
+    if (url == null || !url.hasScheme) return false;
+    return _launch(url);
   }
 
   /// Downloads [artifact] and checks its size and SHA-256 against the feed.

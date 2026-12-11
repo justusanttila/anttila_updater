@@ -1,5 +1,15 @@
 ## Unreleased
 
+- Store builds are updated by their store. `Distribution` says where the
+  build came from (`--dart-define=APP_STORE=play|appstore|msstore|flatpak|snap`,
+  or a Flatpak or Snap sandbox), and `UpdateChecker` asks Google Play or the
+  App Store instead of the feed, and nothing for the stores that update the
+  app themselves. `StoreListing` holds the app's store ids and pages;
+  `UpdateInstaller.openDownload` shows Play's update screen or opens the
+  store's page or the download link. `UpdateInfo.distribution` tells which.
+- A Google Play build leaves `REQUEST_INSTALL_PACKAGES` out of the manifest.
+- Needs Flutter 3.44 (in_app_update 5).
+
 - A newer build of the version already installed is an update too: the
   feed's `build` is compared with the app's own (`currentBuild`), so a
   rebuild with a fix but the same version number reaches everyone.

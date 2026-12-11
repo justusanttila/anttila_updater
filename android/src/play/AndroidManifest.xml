@@ -1,0 +1,5 @@
+<!-- The manifest of a Google Play build (--dart-define=APP_STORE=play). Play
+     updates the app and doesn't allow apps that install their own updates,
+     so this build asks for no permission to install packages and has no
+     provider for downloaded updates. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" />

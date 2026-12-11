@@ -2,8 +2,10 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import 'distribution.dart';
 import 'feed.dart';
 import 'feed_signature.dart';
+import 'store_updates.dart';
 
 /// What a check found.
 class UpdateInfo {
@@ -29,6 +31,11 @@ class UpdateInfo {
   /// a download link.
   final bool verified;
 
+  /// Who has the update: the feed ([Distribution.direct]) or the store this
+  /// build came from, which then installs it. For a store, [downloadUrl] is
+  /// the app's page there.
+  final Distribution distribution;
+
   /// Whether the update is a newer build of the version already installed,
   /// so a dialog should name the builds rather than two equal versions.
   bool get isRebuild =>
@@ -39,8 +46,13 @@ class UpdateInfo {
 
   /// The new version as a dialog names it: with its build when the update
   /// is a rebuild ("1.6.0 (build 10)"), else the version alone.
-  String get latestLabel =>
-      isRebuild ? '$latestVersion (build $latestBuild)' : latestVersion;
+  /// A Google Play update the feed doesn't name yet is known only by its
+  /// build ("build 24").
+  String get latestLabel => latestVersion.isEmpty
+      ? 'build ${latestBuild ?? '?'}'
+      : isRebuild
+      ? '$latestVersion (build $latestBuild)'
+      : latestVersion;
 
   /// The running version, named the same way as [latestLabel].
   String get currentLabel =>
@@ -61,6 +73,7 @@ class UpdateInfo {
     this.releaseNotes,
     this.artifact,
     this.verified = false,
+    this.distribution = Distribution.direct,
   });
 }
 
@@ -71,20 +84,42 @@ class UpdateChecker {
   /// Its signature is read from the same URL with ".sig" added.
   final String feedUrl;
   final FeedSignature signature;
+
+  /// Where this build came from. A store build asks its store instead of
+  /// the feed; see [check].
+  final Distribution distribution;
+
+  /// The app's store listings, for the App Store check and the store's page.
+  final StoreListing store;
+
+  /// The App Store front to look in (a two-letter country code); the US
+  /// store when null.
+  final String? appStoreCountry;
+
   final Dio _dio;
+  final PlayUpdates _play;
+  final AppStoreLookup _appStore;
 
   UpdateChecker({
     required this.feedUrl,
     this.signature = const FeedSignature(),
+    this.store = const StoreListing(),
+    this.appStoreCountry,
+    Distribution? distribution,
     Dio? dio,
-  }) : _dio =
+    PlayUpdates? play,
+    AppStoreLookup? appStore,
+  }) : distribution = distribution ?? Distribution.current,
+       _dio =
            dio ??
            Dio(
              BaseOptions(
                connectTimeout: const Duration(seconds: 10),
                receiveTimeout: const Duration(seconds: 10),
              ),
-           );
+           ),
+       _play = play ?? const InAppPlayUpdates(),
+       _appStore = appStore ?? AppStoreLookup(dio: dio);
 
   /// Checks for a version newer than [currentVersion] (e.g. "1.2.4") for
   /// [platform], or for a newer build of the same version when
@@ -97,6 +132,11 @@ class UpdateChecker {
   /// Null when the check couldn't be made: no version yet, no network, a
   /// broken feed, or a signature that doesn't match it. A feed without a
   /// signature is still read, but nothing from it is installed in the app.
+  ///
+  /// A store build never reads the feed for an update: Google Play and the
+  /// App Store are asked instead, and the update is the store's to install.
+  /// The other stores update the app on their own ([Distribution.canCheck]
+  /// is false), so the check gives null.
   Future<UpdateInfo?> check({
     required String currentVersion,
     required String platform,
@@ -104,7 +144,95 @@ class UpdateChecker {
     String arch = '',
     String? packageType,
   }) async {
-    if (currentVersion.trim().isEmpty || platform.trim().isEmpty) return null;
+    if (currentVersion.trim().isEmpty) return null;
+    return switch (distribution) {
+      Distribution.direct => _checkFeed(
+        currentVersion: currentVersion,
+        platform: platform,
+        currentBuild: currentBuild,
+        arch: arch,
+        packageType: packageType,
+      ),
+      Distribution.googlePlay => _checkPlay(currentVersion, currentBuild),
+      Distribution.appStore => _checkAppStore(currentVersion, currentBuild),
+      _ => Future.value(),
+    };
+  }
+
+  /// Asks Google Play. Play knows the new version only by its build number,
+  /// so the feed is read for that build's version and notes when it has
+  /// them.
+  Future<UpdateInfo?> _checkPlay(
+    String currentVersion,
+    int? currentBuild,
+  ) async {
+    final play = await _play.check();
+    if (play == null) return null;
+    FeedRelease? release;
+    if (play.available && play.versionCode != null) {
+      final feed = await _readFeed();
+      release = feed?.$1.releases
+          .where((r) => r.build == play.versionCode)
+          .firstOrNull;
+    }
+    return UpdateInfo(
+      distribution: Distribution.googlePlay,
+      latestVersion: play.available ? release?.version ?? '' : currentVersion,
+      latestBuild: play.available ? play.versionCode : currentBuild,
+      currentVersion: currentVersion,
+      currentBuild: currentBuild,
+      updateAvailable: play.available,
+      releaseNotes: release?.releaseNotes,
+      downloadUrl: store.pageUrl(Distribution.googlePlay),
+    );
+  }
+
+  /// Compares with the App Store's listing. App Store versions differ for
+  /// every release, so builds aren't compared.
+  Future<UpdateInfo?> _checkAppStore(
+    String currentVersion,
+    int? currentBuild,
+  ) async {
+    final bundleId = store.appId;
+    if (bundleId == null || bundleId.isEmpty) return null;
+    final release = await _appStore.latest(bundleId, country: appStoreCountry);
+    if (release == null) return null;
+    return UpdateInfo(
+      distribution: Distribution.appStore,
+      latestVersion: release.version,
+      currentVersion: currentVersion,
+      currentBuild: currentBuild,
+      updateAvailable: isVersionNewer(release.version, currentVersion),
+      releaseNotes: release.releaseNotes,
+      downloadUrl: release.pageUrl ?? store.pageUrl(Distribution.appStore),
+    );
+  }
+
+  Future<UpdateInfo?> _checkFeed({
+    required String currentVersion,
+    required String platform,
+    int? currentBuild,
+    String arch = '',
+    String? packageType,
+  }) async {
+    if (platform.trim().isEmpty) return null;
+    final read = await _readFeed();
+    if (read == null) return null;
+    final (feed, verified) = read;
+    return _info(
+      feed,
+      currentVersion: currentVersion,
+      currentBuild: currentBuild,
+      platform: platform,
+      arch: arch,
+      packageType: packageType,
+      verified: verified,
+    );
+  }
+
+  /// The feed and whether its signature checked out, or null when it
+  /// couldn't be read or its signature doesn't match it.
+  Future<(UpdateFeed, bool)?> _readFeed() async {
     try {
       final response = await _dio.get<List<int>>(
         feedUrl,
@@ -121,15 +249,7 @@ class UpdateChecker {
 
       final json = jsonDecode(utf8.decode(bytes));
       if (json is! Map<String, dynamic>) return null;
-      return _info(
-        UpdateFeed.fromJson(json),
-        currentVersion: currentVersion,
-        currentBuild: currentBuild,
-        platform: platform,
-        arch: arch,
-        packageType: packageType,
-        verified: verified,
-      );
+      return (UpdateFeed.fromJson(json), verified);
     } catch (_) {
       // Network and parse failures are quiet: the next check tries again.
       return null;

@@ -25,6 +25,19 @@ plugins {
     id("com.android.library")
 }
 
+// The store the app is being built for, from its --dart-define=APP_STORE=...
+// (Flutter hands every define to Gradle, base64 encoded, in "dart-defines").
+// Empty for the builds on anttila.dev.
+val appStore: String =
+    (findProperty("dart-defines") as String?)
+        ?.split(",")
+        ?.mapNotNull { runCatching { String(java.util.Base64.getDecoder().decode(it)) }.getOrNull() }
+        ?.lastOrNull { it.startsWith("APP_STORE=") }
+        ?.substringAfter("=")
+        ?.trim()
+        ?.lowercase()
+        ?: ""
+
 android {
     namespace = "dev.anttila.anttila_updater"
 
@@ -38,6 +51,12 @@ android {
     sourceSets {
         getByName("main") {
             java.srcDirs("src/main/kotlin")
+            // Google Play updates the app itself: its build leaves out the
+            // permission to install packages, which Play doesn't allow for
+            // self-updates.
+            if (appStore == "play") {
+                manifest.srcFile("src/play/AndroidManifest.xml")
+            }
         }
     }
 
