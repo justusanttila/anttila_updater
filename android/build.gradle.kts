@@ -1,3 +1,5 @@
+import java.util.Base64
+
 group = "dev.anttila.anttila_updater"
 version = "1.0-SNAPSHOT"
 
@@ -31,7 +33,7 @@ plugins {
 val appStore: String =
     (findProperty("dart-defines") as String?)
         ?.split(",")
-        ?.mapNotNull { runCatching { String(java.util.Base64.getDecoder().decode(it)) }.getOrNull() }
+        ?.mapNotNull { runCatching { String(Base64.getDecoder().decode(it)) }.getOrNull() }
         ?.lastOrNull { it.startsWith("APP_STORE=") }
         ?.substringAfter("=")
         ?.trim()
