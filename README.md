@@ -92,3 +92,7 @@ if (info != null && info.updateAvailable && installer.canInstall(info)) {
 `dart format lib test`, `flutter analyze` and `flutter test`. The Android
 code can only be built inside an app; try an update on a phone after
 changing it.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
